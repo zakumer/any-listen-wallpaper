@@ -180,3 +180,28 @@ test('server: 鉴权、状态、隐藏、Range 文件', { timeout: 60000 }, asyn
     await server.close()
   }
 })
+
+test('patch: 主进程补丁与在线歌单保护（幂等）', async () => {
+  const { patchMainJs, verifyMainJs, SYNC_MARKER } = await import('../scripts/patch.mjs')
+  const syncFn = [
+    'var syncList$2 = async (list) => {',
+    '\ttry {',
+    '\t\tif (!isUpdated) return;',
+    '\t\tawait sendMusicListAction({',
+    '\t\t\tdata: { lists: [{ ...list, meta: { ...list.meta, syncTime: Date.now() } }] }',
+    '\t\t});',
+    '\t} catch (e) {}',
+    '};',
+    'var handleSyncList$2 = 1;',
+    ''
+  ].join('\n')
+  const original =
+    'const p = "view-main.preload.js"; const w = { webgl: false };\n' +
+    'const q = { webgl: false };\n' + syncFn
+  const once = patchMainJs(original)
+  assert.ok(once.includes(SYNC_MARKER), '注入同步保护标记')
+  assert.ok(once.includes('songCount: newList.length'), '同步时修正 songCount')
+  assert.ok(once.includes('require("./wallpaper-host")'), '注入宿主 require')
+  assert.equal(patchMainJs(once), once, '重复 patch 应幂等')
+  assert.deepEqual(verifyMainJs(once), [])
+})

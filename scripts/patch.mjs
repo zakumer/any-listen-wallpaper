@@ -5,6 +5,40 @@ export const REQUIRE_LINE = `${MAIN_MARKER}require("./wallpaper-host");\n`
 const WEBGL_OLD = 'webgl: false'
 const WEBGL_NEW = 'webgl: true '
 
+export const SYNC_MARKER = '/*we-sync-guard*/'
+const SYNC_FN_START = 'var syncList$2 = async (list) => {'
+const SYNC_FN_END = 'var handleSyncList$2'
+const SYNC_ANCHOR = 'if (!isUpdated) return;'
+const SYNC_META_ANCHOR = 'syncTime: Date.now()'
+
+/**
+ * patch main.js 的在线歌单同步：any-listen 0.10.1 在启动加载扩展后，会用线上列表整表覆盖本地在线歌单，
+ * 线上少歌时本地会静默丢歌（且 meta.songCount 不更新）。这里保留线上列表顺序，但把线上没有的本地歌曲
+ * 追加到末尾，并把 songCount 修正为真实长度。
+ */
+export function patchSyncGuard(source) {
+  if (source.includes(SYNC_MARKER)) return source
+  const start = source.indexOf(SYNC_FN_START)
+  if (start < 0) throw new Error('main.js 锚点异常：找不到 syncList$2')
+  const end = source.indexOf(SYNC_FN_END, start)
+  if (end < 0) throw new Error('main.js 锚点异常：找不到 handleSyncList$2')
+  let seg = source.slice(start, end)
+  if (!seg.includes(SYNC_ANCHOR)) throw new Error('main.js 同步函数锚点异常：找不到 isUpdated return')
+  if (!seg.includes(SYNC_META_ANCHOR)) throw new Error('main.js 同步函数锚点异常：找不到 syncTime')
+
+  seg = seg.replace(
+    SYNC_ANCHOR,
+    SYNC_ANCHOR + SYNC_MARKER +
+      '{const __weIds=new Set(newList.map((m)=>m.id));' +
+      'for(const __weM of localMusics)if(!__weIds.has(__weM.id))newList.push(__weM);}',
+  )
+  seg = seg.replace(
+    SYNC_META_ANCHOR,
+    'songCount: newList.length,\n\t\t\t\t\t\t' + SYNC_META_ANCHOR,
+  )
+  return source.slice(0, start) + seg + source.slice(end)
+}
+
 export function countOccurrences(haystack, needle) {
   let count = 0
   let index = 0
@@ -18,6 +52,7 @@ export function countOccurrences(haystack, needle) {
 
 /** patch main.js：开启主窗口 WebGL，并在文件顶部 require 宿主模块。 */
 export function patchMainJs(source) {
+  source = patchSyncGuard(source)
   // 幂等：已经注入过且只剩歌词窗的 webgl: false，就原样返回。
   if (source.includes(REQUIRE_LINE.trim()) && countOccurrences(source, WEBGL_OLD) === 1) return source
 
@@ -48,6 +83,7 @@ export function verifyMainJs(source) {
   if (!source.includes(REQUIRE_LINE.trim())) errors.push('缺少 wallpaper-host require')
   if (!source.includes(WEBGL_NEW)) errors.push('主窗口 webgl 未开启')
   if (countOccurrences(source, WEBGL_OLD) !== 1) errors.push('主窗口 webgl 锚点数量异常')
+  if (!source.includes(SYNC_MARKER)) errors.push('缺少在线歌单保护补丁')
   return errors
 }
 

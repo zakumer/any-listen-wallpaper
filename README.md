@@ -51,9 +51,10 @@ node scripts/install.mjs --root "<any-listen 安装目录>"             # 安装
 1. 校验 `resources/app/package.json` 的 `name === "any-listen"`；
 2. 首次安装：把 `resources/app.asar` 解包到 `resources/app`，原 asar 改名为 `app.asar.bak`；
 3. 给 `dist/electron/main.js` 顶部注入 `require("./wallpaper-host")`，并把主窗口的 `webgl: false` 改成 `webgl: true`（桌面歌词窗不动）；
-4. 给 `dist/view-main/index.html` 注入 token、`wallpaper/early.js`、`wallpaper/style.css`、`wallpaper/main.js`；
-5. 复制宿主与渲染端文件到 `resources/app/dist/...`；
-6. 写 `resources/wallpaper-engine-install.json` 记录安装信息。
+4. 给在线歌单同步加保护补丁（`/*we-sync-guard*/`）：同步后保留线上没有的本地歌曲，并修正 `songCount`，避免启动时整表覆盖导致丢歌；
+5. 给 `dist/view-main/index.html` 注入 token、`wallpaper/early.js`、`wallpaper/style.css`、`wallpaper/main.js`；
+6. 复制宿主与渲染端文件到 `resources/app/dist/...`；
+7. 写 `resources/wallpaper-engine-install.json` 记录安装信息。
 
 装完**完全退出 any-listen 再启动**（托盘也要退出）。
 
@@ -78,6 +79,30 @@ node scripts/install.mjs --root "<any-listen 安装目录>" --uninstall
 ```bash
 node scripts/install.mjs --root "<any-listen 安装目录>" --verify
 ```
+
+## 歌单保护与恢复
+
+any-listen 0.10.1 在启动并加载扩展后，会对所有 `type: online` 的在线歌单做一次同步：用线上列表**整表覆盖**本地列表。当线上接口返回的歌曲变少（改版、分页、地区限制等），本地歌曲就会被静默删掉，而 `meta.songCount` 仍是旧值，于是就出现「歌单数字没变、歌却少了」。
+
+安装本插件时会给同步函数打一个 `/*we-sync-guard*/` 补丁：
+
+- 保留线上列表的顺序和新歌；
+- 把线上没有、但本地有的歌曲追加到列表末尾（不删任何本地歌曲）；
+- 同步后把 `meta.songCount` 修正为真实行数。
+
+如果之前已经丢过歌，可以用 `.alcfg` 备份恢复（备份里没有的现有歌曲会保留）：
+
+```bash
+# 先完全退出 any-listen，并备份 AnyListenDatas 下的 .db / -wal / -shm
+py -3 tools/restore-playlists.py \
+  --backup "C:/Users/you/Downloads/any-listen.backup.alcfg" \
+  --db "%APPDATA%/any-listen/AnyListenDatas/anylisten.data.db"
+
+# 先看 dry-run 报告，确认后再加 --apply 写库
+py -3 tools/restore-playlists.py ... --apply
+```
+
+脚本按歌单 id 对齐，只补不删，并重排 `my_list_music_info_order`、更新 `songCount`。恢复后重新打开 any-listen 即可看到完整歌单。
 
 ## 数据目录
 
@@ -146,6 +171,7 @@ node scripts/install.mjs --root "<any-listen 安装目录>" --verify
 - 界面发白：调高「外观 → 背景暗幕」，或降低壁纸亮度
 - 启动即退出：确认没有 `ELECTRON_RUN_AS_NODE=1`；确认 `app.asar` 已改名且 `app/` 完整
 - 原生模块报错：确认 `resources/app/dist/electron/native/better_sqlite3.node` 存在
+- 歌单数字没变但歌少了：这是 any-listen 在线歌单同步的整表覆盖问题，见上面「歌单保护与恢复」；安装本插件后可防止再次发生，历史丢失的歌曲用 `tools/restore-playlists.py` 从 `.alcfg` 备份补回
 
 ## 免责声明
 

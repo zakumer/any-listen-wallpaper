@@ -1,0 +1,19 @@
+# 依赖
+node_modules/
+
+# 运行时数据（安装在 any-listen 数据目录里，不进仓库）
+data/
+wallpaper-engine/
+*.log
+*.bad-*
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# 临时文件
+*.tmp
+*.temp

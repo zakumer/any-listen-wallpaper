@@ -13,7 +13,8 @@ export class Glass {
   constructor(store) {
     this.store = store
     this.timer = 0
-    this.observed = new WeakSet()
+    this.panels = new Set()
+    this.softened = new Set()
   }
 
   init() {
@@ -107,7 +108,13 @@ export class Glass {
     const glass = config.glass
     if (!glass || !glass.enabled) {
       document.body.classList.remove('we-on')
-      document.querySelectorAll('.we-glass-soft').forEach((node) => node.classList.remove('we-glass-soft'))
+      for (const node of this.panels) {
+        node.classList.remove(PANEL_CLASS)
+        node.classList.remove('we-glass-border')
+      }
+      for (const node of this.softened) node.classList.remove('we-glass-soft')
+      this.panels.clear()
+      this.softened.clear()
       document.documentElement.style.removeProperty('--background-image')
       return
     }
@@ -152,19 +159,39 @@ export class Glass {
     this.timer = setTimeout(() => this.decorateSurfaces(), 400)
   }
 
+  // 只把真正的浮层当玻璃面板。滚动列表（ul.list、.my-list-container 里的 div.list）
+  // 一旦被加上 inset 描边，描边就会停在可视区底边，横穿列表行——这就是“列表中间一条线”的来源。
+  isDecoratable(node) {
+    if (!node || !node.isConnected) return false
+    if (node.closest('#we-wallpaper')) return false
+    if (node.tagName === 'UL' || node.tagName === 'OL') return false
+    if (node.closest('.my-list-container')) return false
+    if (node.closest('.aside') && !node.classList.contains('aside')) return false
+    if (node.querySelector('.modal, .popup, .menu')) return false
+    const style = getComputedStyle(node)
+    if (style.overflowY === 'auto' || style.overflowY === 'scroll') return false
+    const rect = node.getBoundingClientRect()
+    return rect.width > 120 && rect.height > 60
+  }
+
   decorateSurfaces() {
     const glass = this.store.get().glass
     const vw = innerWidth
     const vh = innerHeight
-    const candidates = []
+    const candidates = new Set()
+    const soft = new Set()
+    const add = (node) => {
+      if (this.isDecoratable(node)) candidates.add(node)
+    }
+
     const appMain = document.getElementById('app-main')
     if (appMain) {
       for (const child of appMain.children) {
         const rect = child.getBoundingClientRect()
         if (rect.width > 40 && rect.width < vw * 0.45 && rect.height > vh * 0.5) {
-          candidates.push(child)
-        } else if (rect.width > vw * 0.45 && rect.height > vh * 0.45) {
-          child.classList.add('we-glass-soft')
+          add(child)
+        } else if (rect.width > vw * 0.45 && rect.height > vh * 0.45 && this.isDecoratable(child)) {
+          soft.add(child)
         }
       }
     }
@@ -174,24 +201,32 @@ export class Glass {
       const last = children[children.length - 1]
       if (last) {
         const rect = last.getBoundingClientRect()
-        if (rect.height > 30 && rect.height < 160 && rect.width > vw * 0.45) candidates.push(last)
+        if (rect.height > 30 && rect.height < 160 && rect.width > vw * 0.45) add(last)
       }
       for (const child of children) {
         const rect = child.getBoundingClientRect()
-        if (rect.height > 30 && rect.height < 120 && rect.width > vw * 0.45) candidates.push(child)
+        if (rect.height > 30 && rect.height < 120 && rect.width > vw * 0.45) add(child)
       }
     }
-    document.querySelectorAll('.modal, .popup, .menu, .list').forEach((node) => {
-      const rect = node.getBoundingClientRect()
-      if (rect.width > 120 && rect.height > 60) candidates.push(node)
-    })
+    document.querySelectorAll('.modal, .popup, .menu').forEach(add)
 
+    for (const node of this.panels) {
+      if (!candidates.has(node)) {
+        node.classList.remove(PANEL_CLASS)
+        node.classList.remove('we-glass-border')
+      }
+    }
     for (const node of candidates) {
-      if (!node || node.closest('#we-wallpaper')) continue
       node.classList.add(PANEL_CLASS)
       if (glass.border) node.classList.add('we-glass-border')
       else node.classList.remove('we-glass-border')
-      this.observed.add(node)
     }
+    this.panels = candidates
+
+    for (const node of this.softened) {
+      if (!soft.has(node)) node.classList.remove('we-glass-soft')
+    }
+    for (const node of soft) node.classList.add('we-glass-soft')
+    this.softened = soft
   }
 }

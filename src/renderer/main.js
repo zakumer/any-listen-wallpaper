@@ -6,7 +6,12 @@ import { Wallpaper } from './wallpaper.js'
 import { Effects } from './effects.js'
 import { Settings } from './settings.js'
 
-const VERSION = '1.0.0'
+let VERSION = '1.2.1'
+// 版本号以安装时写入的 version.txt 为准，避免代码里的常量与 package.json 脱节。
+try {
+  const res = await fetch('./wallpaper/version.txt', { cache: 'no-store' })
+  if (res.ok) VERSION = (await res.text()).trim() || VERSION
+} catch {}
 
 function showFatal(message) {
   if (document.getElementById('we-error')) return

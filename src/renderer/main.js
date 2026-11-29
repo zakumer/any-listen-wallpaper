@@ -1,5 +1,6 @@
 import { createApi } from './api.js'
 import { createStore } from './store.js'
+import { Theme } from './theme.js'
 import { Glass } from './glass.js'
 import { Player } from './player.js'
 import { Wallpaper } from './wallpaper.js'
@@ -70,6 +71,11 @@ async function boot() {
     onSave: (next) => api.saveConfig(next).catch((error) => console.warn('[wallpaper] save config failed', error))
   })
 
+  const theme = new Theme(store)
+  await theme.init()
+  await theme.loadThemes()
+  theme.update()
+
   const glass = new Glass(store)
   glass.init()
 
@@ -93,6 +99,7 @@ async function boot() {
 
   store.subscribe(() => {
     try {
+      theme.update()
       glass.update()
       wallpaper.applyVisuals()
       player.refresh()
@@ -103,9 +110,8 @@ async function boot() {
     }
   })
 
-  // 让应用自身的透明层让位给壁纸层
-  document.body.classList.add('we-on')
   document.documentElement.classList.add('we-wallpaper-host')
+  theme.update()
   glass.update()
   wallpaper.applyVisuals()
 
@@ -120,7 +126,7 @@ async function boot() {
     settings.toast('壁纸库为空：按 Ctrl+Shift+W 打开壁纸库')
   }
 
-  window.__WE_APP__ = { api, store, glass, player, wallpaper, effects, settings, version: VERSION }
+  window.__WE_APP__ = { api, store, theme, glass, player, wallpaper, effects, settings, version: VERSION }
   if (early.log) early.log('info', `renderer booted, port=${port}, entries=${entries.length}`)
   window.dispatchEvent(new CustomEvent('we-ready', { detail: { port, version: VERSION } }))
 }

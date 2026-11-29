@@ -101,6 +101,37 @@ test('config: 旧版本配置合并后补齐 ui', () => {
   assert.equal(cfg.version, DEFAULT_CONFIG.version)
 })
 
+test('config: theme 默认值与非法值归一化', () => {
+  const dir = tempDir('config-theme')
+  const log = new Logger(dir)
+  const store = new ConfigStore(dir, log)
+  const cfg = store.load()
+  assert.equal(cfg.theme.enabled, true)
+  assert.equal(cfg.theme.variant, 'auto')
+  assert.equal(cfg.theme.scrim, 45)
+  assert.equal(cfg.theme.surfaceOpacity, 38)
+  assert.equal(cfg.theme.panelOpacity, 52)
+  assert.equal(cfg.theme.textShadow, true)
+  store.update({ theme: { enabled: false, variant: 'weird', scrim: 999, surfaceOpacity: 1, panelOpacity: 100, textShadow: false } })
+  const theme = store.get().theme
+  assert.equal(theme.enabled, false)
+  assert.equal(theme.variant, 'auto')
+  assert.equal(theme.scrim, 85)
+  assert.equal(theme.surfaceOpacity, 10)
+  assert.equal(theme.panelOpacity, 90)
+  assert.equal(theme.textShadow, false)
+})
+
+test('config: v6 的 glass.veil 迁移到 theme.scrim', () => {
+  const dir = tempDir('config-migrate')
+  const log = new Logger(dir)
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ version: 6, glass: { veil: 70 } }))
+  const cfg = new ConfigStore(dir, log).load()
+  assert.equal(cfg.theme.scrim, 70)
+  assert.equal(cfg.theme.enabled, true)
+  assert.equal(cfg.version, DEFAULT_CONFIG.version)
+})
+
 test('util: pathKey 忽略大小写与尾部斜杠', () => {
   assert.equal(pathKey('D:\\Steam'), pathKey('d:\\steam'))
   assert.equal(pathKey('D:\\Steam\\'), pathKey('D:\\Steam'))

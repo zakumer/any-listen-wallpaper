@@ -1,13 +1,9 @@
-import { clamp, rgba } from './util.js'
+import { clamp } from './util.js'
 
 // 液态玻璃：不改 any-listen 源码，靠覆盖主题 CSS 变量 + 少量结构选择器实现。
 // 变量是应用的公共接口（内置主题就是这么换肤的），所以对版本漂移最稳。
 const STYLE_ID = 'we-glass-style'
 const PANEL_CLASS = 'we-glass-panel'
-
-function mix(a, b, t) {
-  return Math.round(a + (b - a) * clamp(t, 0, 1))
-}
 
 export class Glass {
   constructor(store) {
@@ -31,14 +27,15 @@ export class Glass {
       body.we-on #view { background-color: transparent !important; }
 
       body.we-on .${PANEL_CLASS} {
-        background-color: rgba(10, 12, 16, var(--we-panel-alpha, 0.45)) !important;
-        -webkit-backdrop-filter: blur(var(--we-glass-blur)) saturate(var(--we-glass-sat));
-        backdrop-filter: blur(var(--we-glass-blur)) saturate(var(--we-glass-sat));
+        background-color: var(--we-panel-fill, rgba(12, 13, 16, 0.55)) !important;
+        background-image: linear-gradient(var(--we-panel-tint, transparent), var(--we-panel-tint, transparent)) !important;
+        -webkit-backdrop-filter: blur(var(--we-glass-blur, 0px)) saturate(var(--we-glass-sat, 1.4));
+        backdrop-filter: blur(var(--we-glass-blur, 0px)) saturate(var(--we-glass-sat, 1.4));
       }
       body.we-on .we-glass-soft {
-        background-color: rgba(10, 12, 16, 0.08) !important;
-        -webkit-backdrop-filter: blur(3px) saturate(1.08);
-        backdrop-filter: blur(3px) saturate(1.08);
+        background-color: var(--we-surface-soft, rgba(12, 13, 16, 0.08)) !important;
+        -webkit-backdrop-filter: blur(var(--we-glass-soft-blur, 3px)) saturate(1.08);
+        backdrop-filter: blur(var(--we-glass-soft-blur, 3px)) saturate(1.08);
       }
       body.we-on .${PANEL_CLASS}.we-glass-border {
         box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 8px 32px rgba(0, 0, 0, 0.18) !important;
@@ -105,53 +102,44 @@ export class Glass {
 
   update() {
     const config = this.store.get()
-    const glass = config.glass
-    if (!glass || !glass.enabled) {
-      document.body.classList.remove('we-on')
-      for (const node of this.panels) {
-        node.classList.remove(PANEL_CLASS)
-        node.classList.remove('we-glass-border')
-      }
-      for (const node of this.softened) node.classList.remove('we-glass-soft')
-      this.panels.clear()
-      this.softened.clear()
-      document.documentElement.style.removeProperty('--background-image')
+    const glass = config.glass || {}
+    const themeOn = !config.theme || config.theme.enabled !== false
+    if (!themeOn) {
+      this.clearSurfaces()
+      document.body.classList.remove('we-glass')
       return
     }
-    document.body.classList.add('we-on')
+    // 壁纸主题在，就一定有“透出壁纸”的面板底色；玻璃只决定模糊强度。
     this.applyVariables(glass)
+    document.body.classList.toggle('we-glass', !!glass.enabled)
     this.scheduleSurfaces()
+  }
+
+  clearSurfaces() {
+    for (const node of this.panels) {
+      node.classList.remove(PANEL_CLASS)
+      node.classList.remove('we-glass-border')
+    }
+    for (const node of this.softened) node.classList.remove('we-glass-soft')
+    this.panels.clear()
+    this.softened.clear()
   }
 
   applyVariables(glass) {
     const root = document.documentElement
-    const a = clamp(glass.alpha / 100, 0.05, 0.98)
+    const enabled = !!glass.enabled
     const tint = glass.tint || '#ffffff'
-    const t = clamp(glass.tintStrength / 100, 0, 1)
-    // 深色玻璃基准 #101014，按 tintStrength 向用户选择的染色靠拢。
-    const base = { r: 16, g: 16, b: 20 }
+    const t = clamp((glass.tintStrength || 0) / 100, 0, 1)
     const tintRgb = /^#?([0-9a-f]{6})$/i.exec(tint)
     const tc = tintRgb ? parseInt(tintRgb[1], 16) : 0xffffff
     const tr = (tc >> 16) & 255
     const tg = (tc >> 8) & 255
     const tb = tc & 255
-    const r = mix(base.r, tr, t)
-    const g = mix(base.g, tg, t)
-    const b = mix(base.b, tb, t)
 
-    const content = `rgba(${r}, ${g}, ${b}, ${(a * 0.92).toFixed(3)})`
-    const main = `rgba(${r}, ${g}, ${b}, ${Math.min(0.97, a + 0.12).toFixed(3)})`
-    const app = `rgba(${mix(r, 12, 0.3)}, ${mix(g, 12, 0.3)}, ${mix(b, 14, 0.3)}, ${Math.min(0.98, a + 0.04).toFixed(3)})`
-
-    root.style.setProperty('--background-image', 'none')
-    root.style.setProperty('--background-blur', '0px')
-    root.style.setProperty('--color-content-background', content)
-    root.style.setProperty('--color-main-background', main)
-    root.style.setProperty('--color-app-background', app)
-    root.style.setProperty('--we-root-scrim', `rgba(8, 10, 14, ${clamp((glass.veil ?? 30) / 100, 0, 0.85).toFixed(3)})`)
-    root.style.setProperty('--we-glass-blur', `${clamp(glass.blur, 0, 60)}px`)
-    root.style.setProperty('--we-glass-sat', String(clamp(glass.saturate, 1, 3)))
-    root.style.setProperty('--we-panel-alpha', clamp(a * 0.55, 0.15, 0.92).toFixed(3))
+    root.style.setProperty('--we-panel-tint', `rgba(${tr}, ${tg}, ${tb}, ${(t * 0.3).toFixed(3)})`)
+    root.style.setProperty('--we-glass-blur', enabled ? `${clamp(glass.blur || 0, 0, 60)}px` : '0px')
+    root.style.setProperty('--we-glass-soft-blur', enabled ? '3px' : '0px')
+    root.style.setProperty('--we-glass-sat', String(clamp(glass.saturate || 1, 1, 3)))
   }
 
   scheduleSurfaces() {

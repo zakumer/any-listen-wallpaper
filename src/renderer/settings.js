@@ -426,6 +426,7 @@ export class Settings {
 
   buildAppearance(body) {
     const cfg = this.store.get()
+    const theme = cfg.theme || {}
     const glass = cfg.glass
     const wall = cfg.wallpaper
     const ui = cfg.ui || {}
@@ -441,10 +442,20 @@ export class Settings {
       row('抽屉宽度', slider({ min: 320, max: 560, step: 20, value: ui.drawerWidth ?? 400, suffix: 'px', onInput: (v) => this.store.set({ ui: { drawerWidth: v } }) })),
       row('打开时暗化背景', toggle(ui.backdrop !== false, (v) => this.store.set({ ui: { backdrop: v } }))),
 
+      section('壁纸主题'),
+      row(
+        '启用壁纸主题',
+        toggle(theme.enabled !== false, (v) => this.store.set({ theme: { enabled: v } })),
+        '让背景真正透出壁纸，并把文字与面板固定成可读配色；关闭后恢复原生主题'
+      ),
+      row('配色', select(theme.variant || 'auto', [['auto', '跟随主题'], ['dark', '深色'], ['light', '浅色']], (v) => this.store.set({ theme: { variant: v } }))),
+      row('界面遮罩', slider({ min: 0, max: 85, value: theme.scrim ?? 45, suffix: '%', onInput: (v) => this.store.set({ theme: { scrim: v } }) }), '压暗整窗，保证亮壁纸上也能读清文字'),
+      row('背景不透明度', slider({ min: 10, max: 80, value: theme.surfaceOpacity ?? 38, suffix: '%', onInput: (v) => this.store.set({ theme: { surfaceOpacity: v } }) })),
+      row('面板不透明度', slider({ min: 20, max: 90, value: theme.panelOpacity ?? 52, suffix: '%', onInput: (v) => this.store.set({ theme: { panelOpacity: v } }) })),
+      row('文字阴影', toggle(theme.textShadow !== false, (v) => this.store.set({ theme: { textShadow: v } }))),
+
       section('液态玻璃'),
-      row('启用玻璃', toggle(glass.enabled, (value) => this.store.set({ glass: { enabled: value } }))),
-      row('不透明度', slider({ min: 10, max: 98, value: glass.alpha, suffix: '%', onInput: (v) => this.store.set({ glass: { alpha: v } }) })),
-      row('背景暗幕', slider({ min: 0, max: 85, value: glass.veil ?? 58, suffix: '%', onInput: (v) => this.store.set({ glass: { veil: v } }) })),
+      row('启用玻璃', toggle(glass.enabled, (value) => this.store.set({ glass: { enabled: value } })), '关闭后仍然保留壁纸主题，只有模糊消失'),
       row('模糊', slider({ min: 0, max: 60, value: glass.blur, suffix: 'px', onInput: (v) => this.store.set({ glass: { blur: v } }) })),
       row('饱和度', slider({ min: 1, max: 2.5, step: 0.1, value: glass.saturate, onInput: (v) => this.store.set({ glass: { saturate: v } }) })),
       row('染色', color(glass.tint, (v) => this.store.set({ glass: { tint: v } }))),
@@ -534,7 +545,10 @@ export class Settings {
           this.toast('扫描完成')
         }),
         button('恢复默认外观', () => {
-          this.store.set({ glass: { enabled: true, alpha: 80, veil: 58, blur: 28, saturate: 1.6, tint: '#ffffff', tintStrength: 0, border: true } })
+          this.store.set({
+            theme: { enabled: true, variant: 'auto', scrim: 45, surfaceOpacity: 38, panelOpacity: 52, textShadow: true },
+            glass: { enabled: true, blur: 28, saturate: 1.6, tint: '#ffffff', tintStrength: 0, border: true }
+          })
           this.toast('已恢复默认外观')
         })
       )

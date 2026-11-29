@@ -3,7 +3,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const CONFIG_VERSION = 6
+const CONFIG_VERSION = 7
 
 const DEFAULT_CONFIG = {
   version: CONFIG_VERSION,
@@ -45,6 +45,14 @@ const DEFAULT_CONFIG = {
     folderFilter: null,
     orientation: 'any',
     contentRating: ['Everyone', 'Questionable']
+  },
+  theme: {
+    enabled: true,
+    variant: 'auto',
+    scrim: 45,
+    surfaceOpacity: 38,
+    panelOpacity: 52,
+    textShadow: true
   },
   glass: {
     enabled: true,
@@ -131,6 +139,18 @@ function normalizePerf(perf) {
   return out
 }
 
+function normalizeTheme(theme) {
+  const out = isPlainObject(theme) ? { ...theme } : {}
+  const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback)
+  out.enabled = out.enabled !== false
+  if (!['auto', 'dark', 'light'].includes(out.variant)) out.variant = 'auto'
+  out.scrim = Math.min(85, Math.max(0, num(out.scrim, 45)))
+  out.surfaceOpacity = Math.min(80, Math.max(10, num(out.surfaceOpacity, 38)))
+  out.panelOpacity = Math.min(90, Math.max(20, num(out.panelOpacity, 52)))
+  out.textShadow = out.textShadow !== false
+  return out
+}
+
 function clone(value) {
   return JSON.parse(JSON.stringify(value))
 }
@@ -158,7 +178,13 @@ class ConfigStore {
         merged.glass.blur = DEFAULT_CONFIG.glass.blur
         merged.glass.veil = DEFAULT_CONFIG.glass.veil
       }
+      // v6 及更早把对比度遮罩放在 glass.veil；v7 起拆成独立的壁纸主题层。
+      if (!raw.version || raw.version < 7) {
+        const veil = raw.glass && Number(raw.glass.veil)
+        merged.theme.scrim = Number.isFinite(veil) ? Math.min(85, Math.max(0, veil)) : DEFAULT_CONFIG.theme.scrim
+      }
       if (!merged.version || merged.version < CONFIG_VERSION) merged.version = CONFIG_VERSION
+      merged.theme = normalizeTheme(merged.theme)
       merged.ui = normalizeUi(merged.ui)
       merged.perf = normalizePerf(merged.perf)
       this.config = merged
@@ -179,6 +205,7 @@ class ConfigStore {
 
   update(patch) {
     this.config = mergeConfig(this.config, patch)
+    this.config.theme = normalizeTheme(this.config.theme)
     this.config.ui = normalizeUi(this.config.ui)
     this.config.perf = normalizePerf(this.config.perf)
     this.config.version = CONFIG_VERSION
@@ -200,6 +227,7 @@ class ConfigStore {
   replace(patch) {
     const allowed = clone(DEFAULT_CONFIG)
     this.config = mergeConfig(allowed, patch)
+    this.config.theme = normalizeTheme(this.config.theme)
     this.config.ui = normalizeUi(this.config.ui)
     this.config.perf = normalizePerf(this.config.perf)
     this.config.version = CONFIG_VERSION
@@ -208,4 +236,4 @@ class ConfigStore {
   }
 }
 
-module.exports = { ConfigStore, DEFAULT_CONFIG, CONFIG_VERSION, mergeConfig, normalizeUi, normalizePerf, clone }
+module.exports = { ConfigStore, DEFAULT_CONFIG, CONFIG_VERSION, mergeConfig, normalizeTheme, normalizeUi, normalizePerf, clone }

@@ -23,6 +23,8 @@ export class Wallpaper {
     this.rotateTimer = 0
     this.userPaused = false
     this.hiddenPaused = false
+    this.released = false
+    this.releaseTimer = 0
     this.parallax = { x: 0, y: 0 }
     this.webwall = null
     this.loading = false
@@ -39,18 +41,21 @@ export class Wallpaper {
     document.addEventListener('visibilitychange', () => {
       this.hiddenPaused = document.hidden && this.store.getIn('pause.onHidden', true)
       this.syncPaused()
+      this.handleVisibility(document.hidden)
     })
     window.addEventListener('blur', () => {
       if (this.store.getIn('pause.onBlur', false)) {
         this.hiddenPaused = true
         this.syncPaused()
       }
+      this.applyFocusQuality(false)
     })
     window.addEventListener('focus', () => {
       if (this.store.getIn('pause.onBlur', false)) {
         this.hiddenPaused = false
         this.syncPaused()
       }
+      this.applyFocusQuality(true)
     })
     if (this.store.getIn('pause.startPaused', false)) this.userPaused = true
     this.bindBattery()
@@ -88,9 +93,20 @@ export class Wallpaper {
     return true
   }
 
-  async show(entry, { remember = true } = {}) {
+  async show(entry, { remember = true, force = false } = {}) {
     if (!entry) return
-    if (this.entry && this.entry.id === entry.id && !this.loading) {
+    this.cancelRelease()
+    // 窗口在后台启动：先不挂载，等第一次可见再加载，避免开机最小化时白占资源。
+    if (!force && document.hidden && this.store.getIn('perf.releaseOnBackground', true)) {
+      this.entry = entry
+      this.kind = entry.type
+      this.released = true
+      this.paused = true
+      this.updateStatus()
+      return
+    }
+    this.released = false
+    if (!force && this.entry && this.entry.id === entry.id && !this.loading) {
       this.applyVisuals()
       return
     }
@@ -142,6 +158,87 @@ export class Wallpaper {
       } catch {}
       this.scene = null
     }
+  }
+
+  handleVisibility(hidden) {
+    if (hidden) {
+      this.maybeScheduleRelease()
+      return
+    }
+    this.cancelRelease()
+    if (this.released) this.restoreFromRelease()
+    else this.scheduleRotation()
+  }
+
+  maybeScheduleRelease() {
+    const perf = this.store.get().perf || {}
+    if (!perf.releaseOnBackground) return
+    if (!this.store.getIn('pause.onHidden', true)) return
+    if (this.released || this.loading) return
+    this.cancelRelease()
+    const delay = clamp(Number(perf.releaseDelaySec) || 0, 0, 300)
+    this.releaseTimer = setTimeout(() => this.releaseBackground(), delay * 1000)
+  }
+
+  cancelRelease() {
+    if (this.releaseTimer) {
+      clearTimeout(this.releaseTimer)
+      this.releaseTimer = 0
+    }
+  }
+
+  releaseBackground() {
+    this.releaseTimer = 0
+    if (!document.hidden || this.released) return
+    if (this.loading) {
+      this.maybeScheduleRelease()
+      return
+    }
+    if (!this.entry) return
+    this.released = true
+    this.paused = true
+    clearInterval(this.slideTimer)
+    this.slideTimer = 0
+    clearTimeout(this.rotateTimer)
+    this.rotateTimer = 0
+    this.destroyScene()
+    if (this.video) {
+      try {
+        this.video.pause()
+        this.video.removeAttribute('src')
+        this.video.load()
+      } catch {}
+      this.video.remove()
+      this.video = null
+    }
+    for (const node of this.images) node.remove()
+    this.images = []
+    if (this.stage) this.stage.textContent = ''
+    this.updateStatus()
+  }
+
+  async restoreFromRelease() {
+    if (!this.entry) return
+    try {
+      await this.show(this.entry, { remember: false, force: true })
+    } catch (error) {
+      this.fail(error)
+    }
+  }
+
+  applyFocusQuality(focused) {
+    const perf = this.store.get().perf || {}
+    if (!perf.throttleOnBlur || !this.scene || this.released || document.hidden) return
+    try {
+      const cap = clamp(this.store.getIn('wallpaper.fpsCap', 60), 15, 120)
+      if (focused) {
+        this.scene.setFps(cap)
+        this.scene.setRenderDpr && this.scene.setRenderDpr(0)
+      } else {
+        this.scene.setFps(Math.min(cap, clamp(perf.fpsOnBlur, 15, 60)))
+        this.scene.setRenderDpr && this.scene.setRenderDpr(clamp(perf.dprOnBlur, 0.5, 1))
+      }
+    } catch {}
   }
 
   async ensureWebWall() {
@@ -255,6 +352,7 @@ export class Wallpaper {
     clearTimeout(this.rotateTimer)
     const rotation = this.store.get().rotation
     if (!rotation || !rotation.enabled || this.entries.length < 2) return
+    if (this.released || document.hidden) return
     const interval = clamp(rotation.intervalMin || 30, 1, 24 * 60) * 60 * 1000
     this.rotateTimer = setTimeout(() => this.next({ auto: true }), interval)
   }
@@ -327,8 +425,13 @@ export class Wallpaper {
     this.root.style.background = wall.backgroundColor || DEFAULT_COLOR
     if (this.scene) {
       try {
+        const perf = this.store.get().perf || {}
+        const cap = clamp(wall.fpsCap, 15, 120)
+        const focused = !this.released && document.hasFocus() && !document.hidden
+        const throttled = !focused && perf.throttleOnBlur
         this.scene.setFit(wall.fit)
-        this.scene.setFps(clamp(wall.fpsCap, 15, 120))
+        this.scene.setFps(throttled ? Math.min(cap, clamp(perf.fpsOnBlur, 15, 60)) : cap)
+        this.scene.setRenderDpr && this.scene.setRenderDpr(throttled ? clamp(perf.dprOnBlur, 0.5, 1) : 0)
         this.scene.setVolume(wall.videoMuted ? 0 : clamp(wall.videoVolume, 0, 1))
         this.scene.setProperties(this.store.getIn('scene.userProps', {}))
       } catch {}
@@ -360,11 +463,12 @@ export class Wallpaper {
 
   updateStatus() {
     if (!this.entry) return this.onStatus('未选择壁纸')
-    const suffix = this.paused ? ' · 已暂停' : ''
+    const suffix = this.released ? ' · 后台资源已释放' : this.paused ? ' · 已暂停' : ''
     this.onStatus(`${this.entry.title}${suffix}`)
   }
 
   destroy() {
+    this.cancelRelease()
     this.resetMedia()
     this.root && this.root.remove()
   }

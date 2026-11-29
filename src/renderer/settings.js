@@ -486,7 +486,23 @@ export class Settings {
       row('窗口失焦暂停', toggle(cfg.pause.onBlur, (value) => this.store.set({ pause: { onBlur: value } }))),
       row('最小化暂停', toggle(cfg.pause.onHidden, (value) => this.store.set({ pause: { onHidden: value } }))),
       row('电池低于 25% 暂停', toggle(cfg.pause.onBattery, (value) => this.store.set({ pause: { onBattery: value } }))),
-      row('启动时暂停', toggle(cfg.pause.startPaused, (value) => this.store.set({ pause: { startPaused: value } })))
+      row('启动时暂停', toggle(cfg.pause.startPaused, (value) => this.store.set({ pause: { startPaused: value } }))),
+
+      section('性能 / 后台'),
+      row(
+        '后台释放资源',
+        toggle(cfg.perf.releaseOnBackground, (value) => this.store.set({ perf: { releaseOnBackground: value } })),
+        '最小化或被完全遮挡后卸载场景/网页/视频，恢复时重新加载'
+      ),
+      row(
+        '释放延迟',
+        slider({ min: 0, max: 300, step: 5, value: cfg.perf.releaseDelaySec, suffix: '秒', onInput: (v) => this.store.set({ perf: { releaseDelaySec: v } }) }),
+        '给快速切换窗口留缓冲；0 表示立即释放'
+      ),
+      row('后台卸载视频', toggle(cfg.perf.unloadVideo, (value) => this.store.set({ perf: { unloadVideo: value } }))),
+      row('失焦降帧', toggle(cfg.perf.throttleOnBlur, (value) => this.store.set({ perf: { throttleOnBlur: value } }))),
+      row('失焦帧率', slider({ min: 15, max: 60, value: cfg.perf.fpsOnBlur, suffix: 'fps', onInput: (v) => this.store.set({ perf: { fpsOnBlur: v } }) })),
+      row('失焦渲染比例', slider({ min: 50, max: 100, step: 5, value: Math.round(cfg.perf.dprOnBlur * 100), suffix: '%', onInput: (v) => this.store.set({ perf: { dprOnBlur: v / 100 } }) }))
     )
   }
 

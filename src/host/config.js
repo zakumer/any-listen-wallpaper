@@ -3,7 +3,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const CONFIG_VERSION = 5
+const CONFIG_VERSION = 6
 
 const DEFAULT_CONFIG = {
   version: CONFIG_VERSION,
@@ -77,6 +77,14 @@ const DEFAULT_CONFIG = {
     onBattery: false,
     startPaused: false
   },
+  perf: {
+    releaseOnBackground: true,
+    releaseDelaySec: 30,
+    unloadVideo: true,
+    throttleOnBlur: true,
+    fpsOnBlur: 30,
+    dprOnBlur: 0.75
+  },
   ui: {
     dockMode: 'auto',
     dockSide: 'right',
@@ -112,10 +120,20 @@ function normalizeUi(ui) {
   return out
 }
 
+function normalizePerf(perf) {
+  const out = isPlainObject(perf) ? { ...perf } : {}
+  out.releaseOnBackground = out.releaseOnBackground !== false
+  out.releaseDelaySec = Math.min(300, Math.max(0, Number(out.releaseDelaySec) || 0))
+  out.unloadVideo = out.unloadVideo !== false
+  out.throttleOnBlur = out.throttleOnBlur !== false
+  out.fpsOnBlur = Math.min(60, Math.max(15, Number(out.fpsOnBlur) || 30))
+  out.dprOnBlur = Math.min(1, Math.max(0.5, Number(out.dprOnBlur) || 0.75))
+  return out
+}
+
 function clone(value) {
   return JSON.parse(JSON.stringify(value))
 }
-
 class ConfigStore {
   constructor(dir, log) {
     this.dir = dir
@@ -142,6 +160,7 @@ class ConfigStore {
       }
       if (!merged.version || merged.version < CONFIG_VERSION) merged.version = CONFIG_VERSION
       merged.ui = normalizeUi(merged.ui)
+      merged.perf = normalizePerf(merged.perf)
       this.config = merged
     } catch (error) {
       this.log.warn?.('config corrupted, reset:', error && error.message)
@@ -161,6 +180,7 @@ class ConfigStore {
   update(patch) {
     this.config = mergeConfig(this.config, patch)
     this.config.ui = normalizeUi(this.config.ui)
+    this.config.perf = normalizePerf(this.config.perf)
     this.config.version = CONFIG_VERSION
     this.saveNow()
     return this.config
@@ -181,10 +201,11 @@ class ConfigStore {
     const allowed = clone(DEFAULT_CONFIG)
     this.config = mergeConfig(allowed, patch)
     this.config.ui = normalizeUi(this.config.ui)
+    this.config.perf = normalizePerf(this.config.perf)
     this.config.version = CONFIG_VERSION
     this.saveNow()
     return this.config
   }
 }
 
-module.exports = { ConfigStore, DEFAULT_CONFIG, CONFIG_VERSION, mergeConfig, normalizeUi, clone }
+module.exports = { ConfigStore, DEFAULT_CONFIG, CONFIG_VERSION, mergeConfig, normalizeUi, normalizePerf, clone }

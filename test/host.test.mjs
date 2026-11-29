@@ -66,6 +66,27 @@ test('config: ui 默认值与非法值归一化', async () => {
   assert.equal(reloaded.version, DEFAULT_CONFIG.version)
 })
 
+test('config: perf 默认值与非法值归一化', () => {
+  const dir = tempDir('config-perf')
+  const log = new Logger(dir)
+  const store = new ConfigStore(dir, log)
+  const cfg = store.load()
+  assert.equal(cfg.perf.releaseOnBackground, true)
+  assert.equal(cfg.perf.releaseDelaySec, 30)
+  assert.equal(cfg.perf.unloadVideo, true)
+  assert.equal(cfg.perf.throttleOnBlur, true)
+  assert.equal(cfg.perf.fpsOnBlur, 30)
+  assert.equal(cfg.perf.dprOnBlur, 0.75)
+  store.update({ perf: { releaseOnBackground: false, releaseDelaySec: 9999, fpsOnBlur: 5, dprOnBlur: 2, unloadVideo: false, throttleOnBlur: false } })
+  const perf = store.get().perf
+  assert.equal(perf.releaseOnBackground, false)
+  assert.equal(perf.releaseDelaySec, 300)
+  assert.equal(perf.fpsOnBlur, 15)
+  assert.equal(perf.dprOnBlur, 1)
+  assert.equal(perf.unloadVideo, false)
+  assert.equal(perf.throttleOnBlur, false)
+})
+
 test('config: 旧版本配置合并后补齐 ui', () => {
   const dir = tempDir('config-old')
   const log = new Logger(dir)
@@ -75,6 +96,8 @@ test('config: 旧版本配置合并后补齐 ui', () => {
   assert.equal(cfg.ui.dockMode, 'auto')
   assert.equal(cfg.ui.backdrop, true)
   assert.equal(cfg.glass.alpha, DEFAULT_CONFIG.glass.alpha)
+  assert.equal(cfg.perf.releaseOnBackground, true)
+  assert.equal(cfg.perf.releaseDelaySec, 30)
   assert.equal(cfg.version, DEFAULT_CONFIG.version)
 })
 
